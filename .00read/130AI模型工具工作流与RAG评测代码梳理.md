@@ -2,6 +2,30 @@
 
 > 本文按当前分支 `v3.1.0_zh` 的实际代码整理，路径均相对于仓库根目录。内容用于定位已经存在的实现、调用链、测试证据和当前边界。
 
+## 1.1 模块功能总表
+
+下表先按模块说明功能，再在后文展开调用链和实现细节。
+
+| 模块 | 模块功能 | 主要代码位置 | 状态 |
+|---|---|---|---|
+| Laravel AI Agent | 封装后台问答、意图识别、任务创建、计划生成、正文生成、标题生成、质量审查和知识事实生成 | `app/Ai/Agents/` | 已实现 |
+| 模型 API 运行时 | 选择模型和 Provider，执行普通、结构化和流式调用，记录用量，处理超时和 Provider 失败 | `app/Services/AiWorkspace/AiWorkspaceModelRuntime.php` | 已实现 |
+| 模型与 Provider 管理 | 管理模型、Provider、API URL、模型类型、访问范围、切换优先级和加密 API Key | `app/Models/AiModel.php`、`app/Models/AiSourceProvider.php`、`app/Http/Controllers/Admin/AiModelController.php` | 已实现 |
+| 内容生成 | 生成文章正文，支持流式输出、延迟流式会话、Token 限制和用量预留 | `app/Services/GeoFlow/ArticleContentGenerationService.php`、`app/Ai/Agents/MarkdownContentWriterAgent.php` | 已实现 |
+| 质量审查与优化 | 审查文章质量，生成优化候选，执行验证、应用、回滚、取消和质量门禁 | `app/Services/GeoFlow/ArticleAiQualityInspectionService.php`、`app/Services/GeoFlow/ArticleAiOptimizationCoordinator.php` | 已实现 |
+| 标题与知识事实 | 批量生成标题，或从知识证据生成结构化事实候选 | `app/Services/GeoFlow/TitleAiGenerationService.php`、`app/Services/GeoFlow/KnowledgeFacts/KnowledgeFactAiGenerator.php` | 已实现 |
+| Agent 工具调用 | 让 Agent 接收 Laravel AI Tool 集合并在生成过程中使用 | `app/Ai/Agents/MarkdownContentWriterAgent.php` | 有入口，未发现具体 Tool 类 |
+| AI Workspace 能力目录 | 定义可执行能力、版本、风险级别、审批策略、执行范围和结果契约 | `app/Ai/Workspace/AiCapabilityDefinition.php`、`AiCapabilityRegistry.php`、`CapabilityPackages/` | 已实现 |
+| 工作流编排 | 把用户意图编译为计划，处理审批、依赖、输入绑定、步骤执行和外部操作 | `app/Ai/Workspace/AiPlanCompiler.php`、`app/Services/AiWorkspace/AiWorkflowEngine.php` | 已实现 |
+| 状态与审计 | 保存运行、步骤、审批、Trace、产物、外部操作和租约，限制状态转移 | `app/Models/AiWorkspaceRun.php`、`app/Models/AiWorkspaceStep.php`、`app/Services/AiWorkspace/AiWorkspaceStateMachine.php` | 已实现 |
+| 传统任务队列 | 管理 Task、TaskRun、启动、停止、入队和内容生成 Job | `app/Models/Task.php`、`app/Models/TaskRun.php`、`app/Services/GeoFlow/TaskLifecycleService.php`、`app/Jobs/ProcessGeoFlowTaskJob.php` | 已实现 |
+| 超时与取消 | 控制模型、Job、Worker 和队列超时链，支持运行取消和部分结果收口 | `config/ai-workspace.php`、`app/Services/AiWorkspace/AiWorkspaceModelRuntime.php`、`AiWorkflowEngine.php` | 已实现 |
+| 重试与异常恢复 | 处理模型切换、断路器、步骤重试、租约恢复、未知结果和定时 reconcile | `app/Support/GeoFlow/AiModelFailoverDecider.php`、`ArticleAiQualityProviderCircuitBreaker.php`、`Recover*.php` | 已实现 |
+| 知识库索引与 Embedding | 对知识内容切片、生成向量、维护模型指纹、写入 pgvector 和切换 staging 版本 | `app/Services/GeoFlow/KnowledgeChunkSyncService.php`、知识库同步 Job、Embedding migration | 已实现 |
+| RAG 检索与证据治理 | 混合检索关键词、标题、元数据和向量，构建证据上下文并治理版本冲突 | `app/Services/GeoFlow/KnowledgeRetrievalService.php`、质量检索策略、`AdminHelpKnowledgeRetriever.php` | 已实现 |
+| Agent 评测 | 读取 golden dataset，执行离线或在线评测，计算质量、延迟、Token 和稳定性指标 | `app/Console/Commands/EvaluateArticleAiQualityCommand.php`、`app/Services/GeoFlow/AiQualityEvaluationDataset.php` | 已实现 |
+| MCP Server / Client | 向外部 Agent 提供 MCP 业务能力，或连接外部 MCP 服务 | `.mcp.json`、`composer.lock` | 产品级集成未落地 |
+
 ## 1. 能力结论
 
 | 能力 | 当前状态 | 主要入口 |
